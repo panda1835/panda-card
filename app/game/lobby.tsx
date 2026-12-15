@@ -8,7 +8,7 @@ const shellCard = "rounded-[1.6rem] border border-[#dce1d5] bg-white p-6 shadow-
 
 function ExampleCards() {
   return (
-    <div className="relative mt-8 flex h-36 items-center justify-center gap-2 sm:mt-10 sm:h-44 sm:gap-3" aria-hidden="true">
+    <div className=" relative mt-8 flex h-36 items-center justify-center gap-2 sm:mt-10 sm:h-44 sm:gap-3" aria-hidden="true">
       <div className="absolute inset-x-5 bottom-3 h-12 rounded-[50%] bg-black/15 blur-xl" />
       <div className="z-10 flex h-[6.8rem] w-[4.7rem] -rotate-[11deg] flex-col items-center justify-center gap-1 rounded-2xl border border-[#baa983]/30 bg-[#f7edcf] text-[#23382d] shadow-lg sm:h-32 sm:w-[5.6rem]"><strong lang="zh-Hans" className="text-4xl font-semibold">我</strong><span className="text-sm">wǒ</span></div>
       <div className="z-20 -mt-6 flex h-[6.8rem] w-[4.7rem] rotate-3 flex-col items-center justify-center gap-1 rounded-2xl border border-[#b88054]/30 bg-[#f6c391] text-[#36251d] shadow-xl sm:h-32 sm:w-[5.6rem]"><strong lang="zh-Hans" className="text-4xl font-semibold">想</strong><span className="text-sm">xiǎng</span></div>
