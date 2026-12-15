@@ -1,13 +1,13 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { card, cardWord, drawCard, makeDeck, refillHand } from "./deck";
 import { getRoomStore } from "./room-store";
-import { countSentenceCharacters, MAX_PLAYERS, MIN_PLAYERS, ROOM_CODE, type Card, type Decision, type Move, type Phase, type Result, type RoomView, type Settings } from "./protocol";
+import { countSentenceCharacters, HAND_SIZE, MAX_PLAYERS, MIN_PLAYERS, ROOM_CODE, type Card, type Decision, type Move, type Phase, type RoomView, type ScoredSentence, type Settings } from "./protocol";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 type Member = { id: string; token: string; name: string; hand: number[] };
 type Room = {
-  version: 2;
+  version: 3;
   code: string;
   settings: Settings;
   members: Member[];
@@ -19,12 +19,16 @@ type Room = {
   discard: number[];
   line: number[];
   rescue: number | null;
-  lastMove: { cardId: number; playerId: string; rescue: boolean } | null;
+  lastMove: { cardId: number; playerId: string; rescue: boolean; replacementId?: number } | null;
   decision: Decision | null;
   score: number;
   completed: number;
-  result: Result | null;
+  history: ScoredSentence[];
   notice: string;
+};
+type LegacyRoom = Omit<Room, "version" | "history"> & {
+  version?: 1 | 2;
+  result?: { words: string[]; points: number | null } | null;
 };
 
 export class GameError extends Error {
@@ -37,8 +41,12 @@ function requireRule(condition: unknown, message: string, status = 400): asserts
   if (!condition) throw new GameError(message, status);
 }
 
-function migrateRoom(room: Room) {
-  if (room.version !== 2) {
+function migrateRoom(saved: Room | LegacyRoom): Room {
+  if (saved.version === 3) return saved;
+  const { result, ...previous } = saved;
+  const history = result && result.points !== null ? [{ words: result.words, points: result.points }] : [];
+  const room: Room = { ...previous, version: 3, history };
+  if (saved.version !== 2) {
     // Earlier rounds gave the host a hand and a turn. Keep their scored points and the shared line.
     const host = room.members[0];
     room.discard.push(...host.hand.splice(0));
@@ -49,9 +57,18 @@ function migrateRoom(room: Room) {
     }
     if (room.lastMove?.playerId === host.id) room.lastMove = null;
     if (room.decision?.playerId === host.id && room.decision.kind !== "sentence") room.decision = null;
-    room.version = 2;
-    room.revision++;
   }
+  if (room.phase === "playing" || room.phase === "final") {
+    for (const member of room.members.slice(1)) {
+      const previousSize = member.hand.length;
+      refillHand(room, member.hand, room.settings.level);
+      if (room.lastMove?.playerId === member.id && !room.lastMove.rescue && member.hand.length > previousSize) {
+        room.lastMove.replacementId = member.hand.at(-1);
+      }
+    }
+  }
+  room.revision++;
+  return room;
 }
 
 async function withRoom<T>(code: string, change: (room: Room) => T): Promise<T> {
@@ -60,8 +77,9 @@ async function withRoom<T>(code: string, change: (room: Room) => T): Promise<T> 
   for (let attempt = 0; attempt < 5; attempt++) {
     const previous = await store.read(code);
     requireRule(previous !== null, "Không tìm thấy phòng.", 404);
-    const room = JSON.parse(previous) as Room;
-    const revision = room.revision;
+    const saved = JSON.parse(previous) as Room | LegacyRoom;
+    const revision = saved.revision;
+    const room = migrateRoom(saved);
     const result = change(room);
     if (room.revision === revision || await store.write(code, previous, JSON.stringify(room))) {
       return result;
@@ -95,8 +113,6 @@ function clearLine(room: Room) {
   room.decision = null;
   if (room.phase === "final") {
     room.phase = "finished";
-  } else {
-    refill(room);
   }
 }
 
@@ -113,7 +129,6 @@ function nextTurn(room: Room) {
 }
 
 function loseLine(room: Room, notice: string) {
-  room.result = { words: room.line.map(cardWord), points: null };
   room.notice = notice;
   nextTurn(room);
   clearLine(room);
@@ -150,7 +165,7 @@ function view(room: Room, member: Member): RoomView {
     lastMove: room.lastMove && { cardId: room.lastMove.cardId, playerId: room.lastMove.playerId },
     decision,
     reviewHand,
-    result: room.result,
+    history: room.history,
     notice: room.notice,
   };
 }
@@ -161,9 +176,9 @@ export async function createRoom(name: string, settings: Settings) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join("");
     const room: Room = {
-      version: 2, code, settings, members: [host], revision: 0, phase: "lobby", turn: 1, endsAt: null,
+      version: 3, code, settings, members: [host], revision: 0, phase: "lobby", turn: 1, endsAt: null,
       deck: [], discard: [], line: [], rescue: null, lastMove: null, decision: null,
-      score: 0, completed: 0, result: null, notice: "Chia sẻ mã phòng để mời người chơi.",
+      score: 0, completed: 0, history: [], notice: "Chia sẻ mã phòng để mời người chơi.",
     };
     if (await store.write(code, null, JSON.stringify(room))) {
       return { session: { code, token: host.token }, room: view(room, host) };
@@ -176,14 +191,12 @@ export function joinRoom(code: string, name: string, token: string) {
   return withRoom(code, (room) => {
     const existing = room.members.find((member) => member.token === token);
     if (existing) {
-      migrateRoom(room);
       synchronizeClock(room, Date.now());
       return { session: { code, token }, room: view(room, existing) };
     }
     requireRule(room.phase === "lobby", "Vòng chơi đã bắt đầu.", 409);
     requireRule(room.members.length - 1 < MAX_PLAYERS, "Phòng đã đủ người chơi.", 409);
     requireRule(!room.members.some((member) => member.name.toLocaleLowerCase("vi") === name.toLocaleLowerCase("vi")), "Tên này đã có người dùng trong phòng.", 409);
-    migrateRoom(room);
     const member = makeMember(name);
     room.members.push(member);
     room.revision++;
@@ -194,7 +207,6 @@ export function joinRoom(code: string, name: string, token: string) {
 export function getRoom(code: string, token: string) {
   return withRoom(code, (room) => {
     const member = memberByToken(room, token);
-    migrateRoom(room);
     synchronizeClock(room, Date.now());
     return view(room, member);
   });
@@ -209,7 +221,7 @@ function startRound(room: Room) {
   room.rescue = null;
   room.lastMove = null;
   room.decision = null;
-  room.result = null;
+  room.history = [];
   room.turn = 1;
   room.score = 0;
   room.completed = 0;
@@ -231,7 +243,7 @@ function ruleOnDecision(room: Room, allow: boolean) {
         const points = countSentenceCharacters(words);
         room.score += points;
         room.completed++;
-        room.result = { words, points };
+        room.history.push({ words, points });
         room.notice = `Câu được chấp nhận. Đội nhận ${points} điểm.`;
         clearLine(room);
       } else {
@@ -268,8 +280,18 @@ function ruleOnDecision(room: Room, allow: boolean) {
         return;
       }
       room.turn = room.members.findIndex((member) => member.id === lastMove.playerId);
-      if (lastMove.rescue) room.rescue = lastMove.cardId;
-      else room.members[room.turn].hand.push(lastMove.cardId);
+      if (lastMove.rescue) {
+        room.rescue = lastMove.cardId;
+      } else {
+        const hand = room.members[room.turn].hand;
+        const replacementIndex = lastMove.replacementId === undefined ? -1 : hand.indexOf(lastMove.replacementId);
+        if (replacementIndex >= 0) {
+          room.discard.push(...hand.splice(replacementIndex, 1, lastMove.cardId));
+        } else {
+          requireRule(hand.length < HAND_SIZE, "Không tìm thấy thẻ đã rút thay thế.");
+          hand.push(lastMove.cardId);
+        }
+      }
       room.line = room.line.filter((id) => id !== lastMove.cardId);
       room.lastMove = null;
       room.notice = "Giáo viên trả thẻ về cho người vừa đặt.";
@@ -281,16 +303,22 @@ function ruleOnDecision(room: Room, allow: boolean) {
 function insertCard(room: Room, member: Member, cardId: number, slot: number) {
   requireRule(slot >= 0 && slot <= room.line.length, "Vị trí chèn không còn hợp lệ.");
   const rescue = room.rescue !== null;
+  let replacementId: number | undefined;
   if (rescue) {
     requireRule(room.rescue === cardId, "Chỉ được chèn thẻ vừa rút.");
     room.rescue = null;
   } else {
     const index = member.hand.indexOf(cardId);
     requireRule(index >= 0, "Thẻ này không có trong tay bạn.");
+    requireRule(room.deck.length || room.discard.length, "Bộ bài đã hết. Hãy gửi câu hiện tại để chấm.");
     member.hand.splice(index, 1);
+    refillHand(room, member.hand, room.settings.level, cardId);
+    replacementId = member.hand.pop();
+    requireRule(replacementId !== undefined, "Bộ bài đã hết.");
+    member.hand.splice(index, 0, replacementId);
   }
   room.line.splice(slot, 0, cardId);
-  room.lastMove = { cardId, playerId: member.id, rescue };
+  room.lastMove = { cardId, playerId: member.id, rescue, replacementId };
   room.notice = `${member.name} đã chèn một thẻ.`;
   nextTurn(room);
 }
@@ -345,7 +373,6 @@ function applyMove(room: Room, member: Member, move: Move) {
 export function playMove(code: string, token: string, revision: number, move: Move) {
   return withRoom(code, (room) => {
     const member = memberByToken(room, token);
-    migrateRoom(room);
     synchronizeClock(room, Date.now());
     requireRule(revision === room.revision, "Bàn chơi vừa thay đổi. Hãy thử lại.", 409);
     applyMove(room, member, move);

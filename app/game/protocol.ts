@@ -11,11 +11,13 @@ export type Card = {
   pinyin: string;
   meaning: string | null;
   meaningLanguage: "vi" | "en";
+  types: string[];
+  usage?: string;
 };
 export type Player = { id: string; name: string; cardCount: number; host: boolean };
 export type Session = { code: string; token: string };
 export type Decision = { kind: "sentence" | "placement" | "draw" | "bust"; playerId: string };
-export type Result = { words: string[]; points: number | null };
+export type ScoredSentence = { words: string[]; points: number };
 export type RoomView = {
   code: string;
   revision: number;
@@ -36,7 +38,7 @@ export type RoomView = {
   lastMove: { cardId: number; playerId: string } | null;
   decision: Decision | null;
   reviewHand: Card[];
-  result: Result | null;
+  history: ScoredSentence[];
   notice: string;
 };
 export type Move =

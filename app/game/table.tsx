@@ -142,23 +142,37 @@ export function GameTable({ room, busy, act }: { room: RoomView; busy: boolean; 
               {!room.host && (
                 <section className={panel} aria-labelledby="hand">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 id="hand" className="text-lg font-bold">{room.rescue ? "Thẻ cứu lượt của bạn" : "Tay bài của bạn"}</h2>
+                    <h2 id="hand" className="text-lg font-bold">Tay bài của bạn</h2>
                     {activePlayer && <span className="rounded-full bg-[#e4efe2] px-3 py-1 text-xs font-semibold text-[#315b48]">{yourTurn ? "Lượt của bạn" : `Lượt của ${activePlayer.name}`}</span>}
                   </div>
                   <p className="mt-1 text-sm text-[#52665b]">
                     {room.rescue ? "Chọn một vị trí có dấu + để chèn thẻ vừa rút." : final ? "Hết giờ. Cả đội còn một lần gửi câu cuối." : yourTurn ? "Chọn một thẻ, rồi chọn vị trí có dấu + trên bàn." : "Bạn có thể xem nghĩa thẻ trong khi chờ."}
                   </p>
-                  <ul className="mt-4 flex flex-wrap gap-2.5" aria-label={room.rescue ? "Thẻ vừa rút" : "Thẻ trong tay"}>
-                    {(room.rescue ? [room.rescue] : room.hand).map((card) => (
+                  <ul className="mt-4 flex flex-wrap gap-2.5" aria-label="Thẻ trong tay">
+                    {room.hand.map((card) => (
                       <li key={card.id}>
-                        <button type="button" aria-pressed={card.id === selected?.id} onClick={() => setSelectedId(card.id)} className="block rounded-xl outline-offset-3 transition hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-[#285344]">
+                        <button type="button" disabled={Boolean(room.rescue)} aria-pressed={card.id === selected?.id} onClick={() => setSelectedId(card.id)} className="block rounded-xl outline-offset-3 transition enabled:hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-[#285344] disabled:opacity-55">
                           <WordCard card={card} active={card.id === selected?.id} />
                         </button>
                       </li>
                     ))}
-                    {!room.rescue && !room.hand.length && <li className="text-sm text-[#52665b]">Tay bài đã hết.</li>}
                   </ul>
-                  {selected && <p className="mt-3 break-words text-sm text-[#41584a]"><strong lang="zh-Hans">{selected.word}</strong> <span aria-hidden="true">·</span> <Gloss card={selected} /></p>}
+                  {room.rescue && (
+                    <div className="mt-4 flex items-center gap-3">
+                      <WordCard card={room.rescue} active />
+                      <span className="text-sm font-semibold text-[#735035]">Thẻ cứu lượt</span>
+                    </div>
+                  )}
+                  {selected && (
+                    <div className="mt-3 break-words text-sm text-[#41584a]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <strong lang="zh-Hans">{selected.word}</strong>
+                        {selected.types.map((type) => <span key={type} className="rounded-full bg-[#e4efe2] px-2 py-0.5 text-xs font-medium text-[#315b48]">{type}</span>)}
+                        <Gloss card={selected} />
+                      </div>
+                      {selected.usage && <p className="mt-1.5">{selected.usage}</p>}
+                    </div>
+                  )}
                   <div className="mt-5 flex flex-wrap gap-2">
                     {canSubmit && <button className={primaryButton} type="button" disabled={locked} onClick={() => act({ type: "submit" })}>{final ? "Gửi câu cuối" : "Gửi câu để ghi điểm"}</button>}
                     {yourTurn && playing && !room.rescueInProgress && <button className={secondaryButton} type="button" disabled={locked} onClick={() => act({ type: "draw" })}>Báo bí · xin rút 1 thẻ</button>}
@@ -170,15 +184,20 @@ export function GameTable({ room, busy, act }: { room: RoomView; busy: boolean; 
             </>
           )}
 
-          {room.result && (
-            <section className={panel} aria-label="Kết quả câu gần nhất">
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#52665b]">Câu gần nhất</p>
-              <div className="mt-2 flex flex-wrap items-center gap-3">
-                <p lang="zh-Hans" className="text-lg font-semibold">{room.result.words.join("") || "—"}</p>
-                <span className={`rounded-full px-3 py-1 text-xs font-bold ${room.result.points === null ? "bg-[#fff0dc] text-[#735035]" : "bg-[#e4efe2] text-[#285344]"}`}>{room.result.points === null ? "Mất câu" : `+${room.result.points} điểm`}</span>
-              </div>
-            </section>
-          )}
+          <section className={panel} aria-labelledby="sentence-history">
+            <h2 id="sentence-history" className="text-lg font-bold">Các câu đã ghi điểm</h2>
+            {room.history.length ? (
+              <ol className="mt-3 divide-y divide-[#dce1d5]">
+                {room.history.map(({ words, points }, index) => (
+                  <li key={index} className="flex items-start justify-between gap-3 py-3">
+                    <p lang="zh-Hans" className="min-w-0 break-words text-lg font-semibold">{words.join("")}</p>
+                    <span className="shrink-0 rounded-full bg-[#e4efe2] px-3 py-1 text-xs font-bold text-[#285344]">+{points} điểm</span>
+                  </li>
+                ))}
+              </ol>
+            ) : <p className="mt-2 text-sm text-[#52665b]">Chưa có câu nào trong lịch sử.</p>}
+            {room.completed > room.history.length && <p className="mt-2 text-sm text-[#52665b]">Các câu trước khi có lịch sử vẫn được tính vào điểm đội.</p>}
+          </section>
         </div>
 
         <aside className={panel}>
@@ -190,7 +209,7 @@ export function GameTable({ room, busy, act }: { room: RoomView; busy: boolean; 
               <li>Chèn một thẻ vào bất kỳ vị trí nào trong câu.</li>
               <li>Mỗi chữ Hán được tính một điểm khi giáo viên duyệt câu.</li>
               <li>Khi bí, giáo viên có thể cho bạn rút một thẻ. Nếu thẻ đó cũng không chèn được, đội mất điểm của câu này.</li>
-              <li>Chia lại cho đủ sáu thẻ sau mỗi câu đã ghi điểm hoặc bị mất.</li>
+              <li>Sau khi đánh một thẻ từ tay bài, bạn rút thẻ thay thế để giữ đủ sáu thẻ.</li>
             </ul>
           </details>
         </aside>
