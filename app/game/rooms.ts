@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { card, cardWord, drawCard, makeDeck, refillHand } from "./deck";
 import { getRoomStore } from "./room-store";
-import { MAX_PLAYERS, MIN_PLAYERS, ROOM_CODE, type Card, type Decision, type Move, type Phase, type Result, type RoomView, type Settings } from "./protocol";
+import { countSentenceCharacters, MAX_PLAYERS, MIN_PLAYERS, ROOM_CODE, type Card, type Decision, type Move, type Phase, type Result, type RoomView, type Settings } from "./protocol";
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -227,10 +227,11 @@ function ruleOnDecision(room: Room, allow: boolean) {
   switch (decision.kind) {
     case "sentence":
       if (allow) {
-        const points = room.line.length;
+        const words = room.line.map(cardWord);
+        const points = countSentenceCharacters(words);
         room.score += points;
         room.completed++;
-        room.result = { words: room.line.map(cardWord), points };
+        room.result = { words, points };
         room.notice = `Câu được chấp nhận. Đội nhận ${points} điểm.`;
         clearLine(room);
       } else {

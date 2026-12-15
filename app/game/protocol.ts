@@ -47,3 +47,7 @@ export type Move =
 export function levelLabel(level: number) {
   return level >= 7 ? `HSK ${level} · nhóm 7–9` : `HSK ${level}`;
 }
+
+export function countSentenceCharacters(words: readonly string[]) {
+  return words.join("").match(/\p{Script=Han}/gu)?.length ?? 0;
+}

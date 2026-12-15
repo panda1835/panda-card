@@ -22,7 +22,7 @@ For a self-hosted Node server, run `npm run build` and `npm start`. Without Redi
 ## Play
 
 - Deal each student six private cards from one deck. The opening deal combines a subject, a matching verb and object, a word that can extend the sentence, and vocabulary from the selected HSK band. Common words have extra copies, and refills use open slots to replace useful combinations where possible.
-- On each turn, the active student inserts one card in any slot in the line. Any student can submit the line between turns. An accepted phrase or sentence scores one point per word card. The teacher decides placement disputes and approves a rescue draw after inspecting the active player's hand.
+- On each turn, the active student inserts one card in any slot in the line. Any student can submit the line between turns. An accepted phrase or sentence earns one point for each Chinese character it contains. The teacher decides placement disputes and approves a rescue draw after inspecting the active player's hand.
 - If the player cannot place their one rescue card, the teacher can confirm the loss of that line. Banked points stay. Clear the line and refill hands to six after each score or loss.
 - At time expiry, resolve pending rulings and any rescue already drawn, then submit the final line or end the round.
 

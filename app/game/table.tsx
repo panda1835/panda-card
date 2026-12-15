@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import { primaryButton, Roster, secondaryButton } from "./lobby";
-import { levelLabel, type Card, type Move, type RoomView } from "./protocol";
+import { countSentenceCharacters, levelLabel, type Card, type Move, type RoomView } from "./protocol";
 
 const panel = "rounded-[1.55rem] border border-[#dce1d5] bg-white p-5 sm:p-6";
 
@@ -67,6 +67,7 @@ export function GameTable({ room, busy, act }: { room: RoomView; busy: boolean; 
   const canInsert = Boolean(selected) && yourTurn && (playing || room.rescue !== null) && !locked;
   const canSubmit = !finished && room.line.length > 0 && !room.rescueInProgress;
   const canDispute = !finished && Boolean(room.lastMove) && !room.rescueInProgress;
+  const sentencePoints = countSentenceCharacters(room.line.map((card) => card.word));
 
   function slot(position: number) {
     if (!canInsert || !selected) return <span aria-hidden="true" className="w-2 shrink-0" />;
@@ -111,7 +112,7 @@ export function GameTable({ room, busy, act }: { room: RoomView; busy: boolean; 
               <section aria-labelledby="shared-line" className="rounded-[1.65rem] bg-[#234d3e] px-4 py-5 text-white sm:px-6 sm:py-6">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                   <h2 id="shared-line" className="text-lg font-bold">Câu của cả đội</h2>
-                  <span className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-[#e5efdf]">{room.line.length} thẻ <span aria-hidden="true">·</span> {room.line.length} điểm nếu được duyệt</span>
+                  <span className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-[#e5efdf]">{sentencePoints} điểm nếu được duyệt</span>
                 </div>
                 <div className="flex min-h-32 flex-wrap items-center gap-y-2.5 rounded-2xl border border-dashed border-[#82a992] bg-[#1c4436] p-3 sm:p-4">
                   {slot(0)}
@@ -187,7 +188,7 @@ export function GameTable({ room, busy, act }: { room: RoomView; busy: boolean; 
             <summary className="cursor-pointer font-bold text-[#263e33]">Luật chơi</summary>
             <ul className="mt-3 list-disc space-y-2 pl-4 leading-relaxed">
               <li>Chèn một thẻ vào bất kỳ vị trí nào trong câu.</li>
-              <li>Mỗi thẻ được tính một điểm khi giáo viên duyệt câu.</li>
+              <li>Mỗi chữ Hán được tính một điểm khi giáo viên duyệt câu.</li>
               <li>Khi bí, giáo viên có thể cho bạn rút một thẻ. Nếu thẻ đó cũng không chèn được, đội mất điểm của câu này.</li>
               <li>Chia lại cho đủ sáu thẻ sau mỗi câu đã ghi điểm hoặc bị mất.</li>
             </ul>
