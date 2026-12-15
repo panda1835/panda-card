@@ -1,4 +1,5 @@
 import { createRoom, GameError, getRoom, joinRoom, playMove } from "../../game/rooms";
+import { RoomStorageError } from "../../game/room-store";
 import type { Move } from "../../game/protocol";
 
 function json(data: unknown, status = 200) {
@@ -7,6 +8,10 @@ function json(data: unknown, status = 200) {
 
 function fail(error: unknown) {
   if (error instanceof GameError) return json({ error: error.message }, error.status);
+  if (error instanceof RoomStorageError) {
+    console.error(error.detail);
+    return json({ error: error.message }, 503);
+  }
   console.error(error);
   return json({ error: "Máy chủ gặp sự cố. Hãy thử lại." }, 500);
 }
@@ -45,10 +50,10 @@ function moveFrom(body: Record<string, unknown>): Move {
   throw new GameError("Thao tác không hợp lệ.");
 }
 
-export function GET(request: Request) {
+export async function GET(request: Request) {
   try {
     const code = new URL(request.url).searchParams.get("code") ?? "";
-    return json({ room: getRoom(code, token(request)) });
+    return json({ room: await getRoom(code, token(request)) });
   } catch (error) {
     return fail(error);
   }
@@ -63,12 +68,12 @@ export async function POST(request: Request) {
       if (!Number.isInteger(level) || level < 1 || level > 9 || !Number.isInteger(minutes) || minutes < 1 || minutes > 60) {
         throw new GameError("Chọn cấp HSK 1–9 và thời lượng 1–60 phút.");
       }
-      return json(createRoom(name(body.name), { level, minutes }), 201);
+      return json(await createRoom(name(body.name), { level, minutes }), 201);
     }
     if (typeof body.code !== "string") throw new GameError("Cần có mã phòng.");
-    if (body.type === "join") return json(joinRoom(body.code, name(body.name), token(request)));
+    if (body.type === "join") return json(await joinRoom(body.code, name(body.name), token(request)));
     if (!Number.isInteger(body.revision)) throw new GameError("Thiếu phiên bản của bàn chơi.");
-    return json({ room: playMove(body.code, token(request), body.revision, moveFrom(body)) });
+    return json({ room: await playMove(body.code, token(request), body.revision, moveFrom(body)) });
   } catch (error) {
     return fail(error);
   }

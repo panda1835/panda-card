@@ -9,7 +9,15 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000 to create a room. To play across networks, run `npm run build` and `npm start` on a reachable Node server and share the URL for that server. Run one app process with a persistent, writable room directory. It defaults to `.game-rooms/` and can be set with `GHEP_CAU_ROOM_DIR`. Browser sessions can resume after refreshing the same tab. The room state is saved on the server.
+Open http://localhost:3000 to create a room. Browser sessions can resume after refreshing the same tab.
+
+### Deploy on Vercel
+
+1. Connect an [Upstash Redis database](https://upstash.com/docs/redis/howto/vercelintegration) to the project through the Vercel Marketplace.
+2. In the Vercel project settings, check that `KV_REST_API_URL` and `KV_REST_API_TOKEN` are available to the deployment environment you use. If you connected a database manually, you can use `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` instead. Keep the write token server-side.
+3. Deploy the updated code or redeploy after changing the environment variables. Open the deployed site and create a new room. Vercel Functions share room state through Redis.
+
+For a self-hosted Node server, run `npm run build` and `npm start`. Without Redis credentials the app uses a writable room directory, `.game-rooms/` by default or the path in `GHEP_CAU_ROOM_DIR`. The file store supports one Node process. Rooms created in the local file store stay there when you switch to Redis.
 
 ## Play
 

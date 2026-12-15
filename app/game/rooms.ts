@@ -1,10 +1,8 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
 import { card, cardWord, drawCard, makeDeck, refillHand } from "./deck";
+import { getRoomStore } from "./room-store";
 import { MAX_PLAYERS, MIN_PLAYERS, ROOM_CODE, type Card, type Decision, type Move, type Phase, type Result, type RoomView, type Settings } from "./protocol";
 
-const roomDirectory = resolve(process.env.GHEP_CAU_ROOM_DIR || ".game-rooms");
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 type Member = { id: string; token: string; name: string; hand: number[] };
@@ -39,27 +37,7 @@ function requireRule(condition: unknown, message: string, status = 400): asserts
   if (!condition) throw new GameError(message, status);
 }
 
-function loadRoom(code: string): Room | null {
-  requireRule(ROOM_CODE.test(code), "Mã phòng không hợp lệ.");
-  try {
-    return JSON.parse(readFileSync(join(roomDirectory, code + ".json"), "utf8")) as Room;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
-
-function saveRoom(room: Room) {
-  mkdirSync(roomDirectory, { recursive: true, mode: 0o700 });
-  const path = join(roomDirectory, room.code + ".json");
-  const temporary = path + ".tmp";
-  writeFileSync(temporary, JSON.stringify(room), { mode: 0o600 });
-  renameSync(temporary, path);
-}
-
-function findRoom(code: string) {
-  const room = loadRoom(code);
-  requireRule(room, "Không tìm thấy phòng.", 404);
+function migrateRoom(room: Room) {
   if (room.version !== 2) {
     // Earlier rounds gave the host a hand and a turn. Keep their scored points and the shared line.
     const host = room.members[0];
@@ -73,9 +51,23 @@ function findRoom(code: string) {
     if (room.decision?.playerId === host.id && room.decision.kind !== "sentence") room.decision = null;
     room.version = 2;
     room.revision++;
-    saveRoom(room);
   }
-  return room;
+}
+
+async function withRoom<T>(code: string, change: (room: Room) => T): Promise<T> {
+  requireRule(ROOM_CODE.test(code), "Mã phòng không hợp lệ.");
+  const store = getRoomStore();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const previous = await store.read(code);
+    requireRule(previous !== null, "Không tìm thấy phòng.", 404);
+    const room = JSON.parse(previous) as Room;
+    const revision = room.revision;
+    const result = change(room);
+    if (room.revision === revision || await store.write(code, previous, JSON.stringify(room))) {
+      return result;
+    }
+  }
+  throw new GameError("Bàn chơi vừa thay đổi. Hãy thử lại.", 409);
 }
 
 function memberByToken(room: Room, token: string) {
@@ -114,7 +106,6 @@ function synchronizeClock(room: Room, now: number) {
   room.phase = room.line.length || room.rescue !== null ? "final" : "finished";
   room.notice = room.phase === "final" ? "Hết giờ. Đội có thể gửi câu cuối để chấm." : "Đã hết giờ.";
   room.revision++;
-  saveRoom(room);
 }
 
 function nextTurn(room: Room) {
@@ -164,44 +155,49 @@ function view(room: Room, member: Member): RoomView {
   };
 }
 
-export function createRoom(name: string, settings: Settings) {
-  let code: string;
-  do {
-    code = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join("");
-  } while (loadRoom(code));
-
+export async function createRoom(name: string, settings: Settings) {
+  const store = getRoomStore();
   const host = makeMember(name);
-  const room: Room = {
-    version: 2, code, settings, members: [host], revision: 0, phase: "lobby", turn: 1, endsAt: null,
-    deck: [], discard: [], line: [], rescue: null, lastMove: null, decision: null,
-    score: 0, completed: 0, result: null, notice: "Chia sẻ mã phòng để mời người chơi.",
-  };
-  saveRoom(room);
-  return { session: { code, token: host.token }, room: view(room, host) };
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join("");
+    const room: Room = {
+      version: 2, code, settings, members: [host], revision: 0, phase: "lobby", turn: 1, endsAt: null,
+      deck: [], discard: [], line: [], rescue: null, lastMove: null, decision: null,
+      score: 0, completed: 0, result: null, notice: "Chia sẻ mã phòng để mời người chơi.",
+    };
+    if (await store.write(code, null, JSON.stringify(room))) {
+      return { session: { code, token: host.token }, room: view(room, host) };
+    }
+  }
+  throw new GameError("Chưa tạo được mã phòng. Hãy thử lại.", 503);
 }
 
 export function joinRoom(code: string, name: string, token: string) {
-  const room = findRoom(code);
-  const existing = room.members.find((member) => member.token === token);
-  if (existing) {
-    synchronizeClock(room, Date.now());
-    return { session: { code, token }, room: view(room, existing) };
-  }
-  requireRule(room.phase === "lobby", "Vòng chơi đã bắt đầu.", 409);
-  requireRule(room.members.length - 1 < MAX_PLAYERS, "Phòng đã đủ người chơi.", 409);
-  requireRule(!room.members.some((member) => member.name.toLocaleLowerCase("vi") === name.toLocaleLowerCase("vi")), "Tên này đã có người dùng trong phòng.", 409);
-  const member = makeMember(name);
-  room.members.push(member);
-  room.revision++;
-  saveRoom(room);
-  return { session: { code, token: member.token }, room: view(room, member) };
+  return withRoom(code, (room) => {
+    const existing = room.members.find((member) => member.token === token);
+    if (existing) {
+      migrateRoom(room);
+      synchronizeClock(room, Date.now());
+      return { session: { code, token }, room: view(room, existing) };
+    }
+    requireRule(room.phase === "lobby", "Vòng chơi đã bắt đầu.", 409);
+    requireRule(room.members.length - 1 < MAX_PLAYERS, "Phòng đã đủ người chơi.", 409);
+    requireRule(!room.members.some((member) => member.name.toLocaleLowerCase("vi") === name.toLocaleLowerCase("vi")), "Tên này đã có người dùng trong phòng.", 409);
+    migrateRoom(room);
+    const member = makeMember(name);
+    room.members.push(member);
+    room.revision++;
+    return { session: { code, token: member.token }, room: view(room, member) };
+  });
 }
 
 export function getRoom(code: string, token: string) {
-  const room = findRoom(code);
-  const member = memberByToken(room, token);
-  synchronizeClock(room, Date.now());
-  return view(room, member);
+  return withRoom(code, (room) => {
+    const member = memberByToken(room, token);
+    migrateRoom(room);
+    synchronizeClock(room, Date.now());
+    return view(room, member);
+  });
 }
 
 function startRound(room: Room) {
@@ -346,12 +342,13 @@ function applyMove(room: Room, member: Member, move: Move) {
 }
 
 export function playMove(code: string, token: string, revision: number, move: Move) {
-  const room = findRoom(code);
-  const member = memberByToken(room, token);
-  synchronizeClock(room, Date.now());
-  requireRule(revision === room.revision, "Bàn chơi vừa thay đổi. Hãy thử lại.", 409);
-  applyMove(room, member, move);
-  room.revision++;
-  saveRoom(room);
-  return view(room, member);
+  return withRoom(code, (room) => {
+    const member = memberByToken(room, token);
+    migrateRoom(room);
+    synchronizeClock(room, Date.now());
+    requireRule(revision === room.revision, "Bàn chơi vừa thay đổi. Hãy thử lại.", 409);
+    applyMove(room, member, move);
+    room.revision++;
+    return view(room, member);
+  });
 }
